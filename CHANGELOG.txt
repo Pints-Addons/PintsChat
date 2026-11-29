@@ -1,5 +1,11 @@
 Pint's Chatbox - Changelog
 
+v1.0.4
+- Scrolled up in a chat window: a solid bar across the bottom says "Scroll down for most recent chat" (click it to jump
+  to the newest line), and the scroll bar stays in view instead of fading away until you're back at the bottom.
+- Logging in or reloading in the middle of a fight left the chat at the game's own size and place; your size and spot
+  now come back as soon as the fight ends.
+
 v1.0.3
 - WoW Forever: no more "secret boolean value" error while tidying stray minimize buttons off the chat box.
 

@@ -51,8 +51,12 @@ local function SaveBox(f)
 		if FCF_SavePositionAndDimensions then pcall(FCF_SavePositionAndDimensions, ChatFrame1) end
 	elseif f == box2 and SaveBox2 then SaveBox2() end
 end
+local restoreLater = CreateFrame("Frame")
+restoreLater:SetScript("OnEvent", function(self) self:UnregisterEvent("PLAYER_REGEN_ENABLED"); C_Timer.After(0.2, PC.RestoreMain) end)
 function PC.RestoreMain()
-	if not (db and db.mainBox) or moving == ChatFrame1 or InCombatLockdown() then return end
+	if not (db and db.mainBox) or moving == ChatFrame1 then return end
+	-- logged in (or reloaded) in a fight: the game's own chat size stays until it ends - then yours comes back
+	if InCombatLockdown() then restoreLater:RegisterEvent("PLAYER_REGEN_ENABLED"); return end
 	PutAt(ChatFrame1, db.mainBox)
 	if ChatFrame1.SetUserPlaced then pcall(ChatFrame1.SetUserPlaced, ChatFrame1, true) end
 	if FCF_SavePositionAndDimensions then pcall(FCF_SavePositionAndDimensions, ChatFrame1) end
@@ -154,6 +158,16 @@ local function StyleFrame(cf)
 		-- (the game lays its scroll bar out again now and then: put it back)
 		if FCF_UpdateScrollbarAnchors then hooksecurefunc("FCF_UpdateScrollbarAnchors", function(f) if f == cf then Place() end end) end
 		if cf.ScrollToBottomButton then Bury(cf.ScrollToBottomButton) end   -- (ours does that job: the arrow at the bottom)
+		-- while you're scrolled up the bar stays in full view: the game fading it out (or hiding it) is undone at once
+		local holding
+		hooksecurefunc(sb, "SetAlpha", function(self, al)
+			if holding or not cf.pintsHeldBar or (al or 1) >= 1 then return end
+			holding = true; self:SetAlpha(1); holding = false
+		end)
+		hooksecurefunc(sb, "Hide", function(self)
+			if holding or not cf.pintsHeldBar then return end
+			holding = true; self:Show(); holding = false
+		end)
 	end
 	cf.pintsRight = right
 	bd:SetFrameLevel(math.max(0, cf:GetFrameLevel() - 1))
@@ -169,15 +183,17 @@ local function StyleFrame(cf)
 		if clamping then return end
 		clamping = true; self:SetClampRectInsets(-6, self.pintsRight or 6, 26, -6); clamping = false
 	end)
-	-- "jump to the newest line" arrow, only while you're scrolled up
-	local jump = CreateFrame("Button", nil, cf)
-	jump:SetSize(20, 20); jump:SetPoint("BOTTOMRIGHT", cf, "BOTTOMRIGHT", -12, -2)
-	jump:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollEnd-Up")
-	jump:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollEnd-Down")
-	jump:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+	-- while you're scrolled up: a solid bar across the bottom of the chat - click it to jump to the newest line
+	local jump = CreateFrame("Button", nil, cf, "BackdropTemplate")
+	jump:SetHeight(18)
+	jump:SetPoint("BOTTOMLEFT", cf, "BOTTOMLEFT", -4, -4); jump:SetPoint("BOTTOMRIGHT", cf, "BOTTOMRIGHT", 2, -4)
+	jump:SetFrameLevel(cf:GetFrameLevel() + 20)
+	jump:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+	jump:SetBackdropColor(0.35, 0.25, 0.04, 1); jump:SetBackdropBorderColor(1, 0.82, 0, 0.9)
+	jump.t = jump:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); jump.t:SetPoint("CENTER")
+	jump.t:SetText("Scroll down for most recent chat  |cffffffff(click)|r")
+	jump:SetHighlightTexture("Interface\\Buttons\\UI-Listbox-Highlight2", "ADD")
 	jump:SetScript("OnClick", function() cf:ScrollToBottom() end)
-	jump:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:AddLine("Jump to newest"); GameTooltip:Show() end)
-	jump:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	jump:Hide()
 	cf.pintsJump = jump
 	-- lines never fade away: what was said stays readable until it scrolls off (the game turns fading back on now and then)
@@ -1187,7 +1203,19 @@ local acc = 0
 ev:SetScript("OnUpdate", function(_, el)
 	acc = acc + el; if acc < 0.25 then return end; acc = 0
 	for cf in pairs(styled) do
-		if cf.pintsJump then cf.pintsJump:SetShown(cf:IsShown() and cf.AtBottom and not cf:AtBottom()) end
+		local up = cf:IsShown() and cf.AtBottom and not cf:AtBottom() and true or false
+		if cf.pintsJump then cf.pintsJump:SetShown(up) end
+		-- (the modern game's scroll bar fades away when the mouse leaves: keep it in view while you're scrolled up)
+		local sb = cf.ScrollBar
+		if sb then
+			if up then
+				if not sb:IsShown() then sb:Show() end
+				if sb:GetAlpha() < 1 then sb:SetAlpha(1) end
+				cf.pintsHeldBar = true
+			elseif cf.pintsHeldBar then
+				cf.pintsHeldBar = nil
+			end
+		end
 	end
 end)
 
