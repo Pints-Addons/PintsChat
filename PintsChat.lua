@@ -32,6 +32,18 @@ local function Backdrop(f, bg, edge)
 	f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
 	f:SetBackdropColor(bg[1], bg[2], bg[3], bg[4]); f:SetBackdropBorderColor(edge[1], edge[2], edge[3], edge[4])
 end
+-- the same flat box from plain textures, for the boxes hung on the game's chat windows: on WoW Forever a chat window's
+-- size can be secret, and the game's backdrop code does sums on it every time it resizes (an error each time)
+local function FlatBox(f, bg, edge)
+	local b = f:CreateTexture(nil, "BACKGROUND"); b:SetAllPoints(); b:SetColorTexture(bg[1], bg[2], bg[3], bg[4])
+	local function E(p1, p2, w, h)
+		local t = f:CreateTexture(nil, "BORDER"); t:SetColorTexture(edge[1], edge[2], edge[3], edge[4])
+		t:SetPoint(p1); t:SetPoint(p2)
+		if w then t:SetWidth(w) else t:SetHeight(h) end
+	end
+	E("TOPLEFT", "TOPRIGHT", nil, 1); E("BOTTOMLEFT", "BOTTOMRIGHT", nil, 1)
+	E("TOPLEFT", "BOTTOMLEFT", 1, nil); E("TOPRIGHT", "BOTTOMRIGHT", 1, nil)
+end
 
 ---------------------------------------------------------------- moving, resizing and locking the boxes
 -- Box 1 is the main chat (ChatFrame1 and every tab docked to it). Box 2 is our own frame; tabs moved there sit inside it.
@@ -127,10 +139,10 @@ local function StyleEditBox(cf)
 	for _, n in ipairs({ "Left", "Mid", "Right", "FocusLeft", "FocusMid", "FocusRight" }) do
 		local t = eb[n] or _G[eb:GetName() .. n]; if t then t:SetAlpha(0) end
 	end
-	local bd = CreateFrame("Frame", nil, eb, "BackdropTemplate")
+	local bd = CreateFrame("Frame", nil, eb)
 	bd:SetPoint("TOPLEFT", 2, -3); bd:SetPoint("BOTTOMRIGHT", -2, 3)
 	bd:SetFrameLevel(math.max(0, eb:GetFrameLevel() - 1))
-	Backdrop(bd, BG, EDGE)
+	FlatBox(bd, BG, EDGE)
 end
 
 local function StyleFrame(cf)
@@ -141,7 +153,7 @@ local function StyleFrame(cf)
 	Bury(cf.buttonFrame or _G[name .. "ButtonFrame"])
 	-- the game's own background: fully clear, ours goes behind instead
 	if FCF_SetWindowAlpha then pcall(FCF_SetWindowAlpha, cf, 0, true) end
-	local bd = CreateFrame("Frame", nil, cf, "BackdropTemplate")
+	local bd = CreateFrame("Frame", nil, cf)
 	bd:SetPoint("TOPLEFT", cf, "TOPLEFT", -6, 26)      -- reaches up behind the tabs
 	-- the modern game's scroll bar runs down the right side: it gets its own strip inside the box (it used to sit half
 	-- in, half out of the border)
@@ -171,7 +183,7 @@ local function StyleFrame(cf)
 	end
 	cf.pintsRight = right
 	bd:SetFrameLevel(math.max(0, cf:GetFrameLevel() - 1))
-	Backdrop(bd, BG, EDGE)
+	FlatBox(bd, BG, EDGE)
 	-- a thin line under the tabs
 	local line = bd:CreateTexture(nil, "ARTWORK"); line:SetColorTexture(EDGE[1], EDGE[2], EDGE[3], 0.6); line:SetHeight(1)
 	line:SetPoint("TOPLEFT", 1, -24); line:SetPoint("TOPRIGHT", -1, -24)

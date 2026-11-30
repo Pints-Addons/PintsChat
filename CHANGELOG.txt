@@ -1,5 +1,10 @@
 Pint's Chatbox - Changelog
 
+v1.0.5
+- WoW Forever: no more "secret number value ... tainted by PintsChat" errors. The boxes behind the chat windows and
+  the typing box are drawn from plain textures now, not the game's backdrop code (it did sums on the chat window's size,
+  which the game can hide).
+
 v1.0.4
 - Scrolled up in a chat window: a solid bar across the bottom says "Scroll down for most recent chat" (click it to jump
   to the newest line), and the scroll bar stays in view instead of fading away until you're back at the bottom.
