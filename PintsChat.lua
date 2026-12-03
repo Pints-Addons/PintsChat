@@ -116,12 +116,9 @@ local function StyleTab(tab, cf)
 	tab:SetScript("OnDragStart", function() DragStart(BoxOf(cf)) end)
 	tab:SetScript("OnDragStop", DragStop)
 	-- right-click: our menu (move between boxes, rename, close...), with the game's own menu one click further
+	-- (the game's own click stays as it is: replacing it made every tab switch run through add-on code, which tainted
+	-- the game's chat - on WoW Forever the R key's reply to a whisper then failed. Our tab bar clicks the game's tab.)
 	local orig = tab:GetScript("OnClick")
-	tab:SetScript("OnClick", function(self, button, ...)
-		if button == "RightButton" and PC.ShowTabMenu and db then
-			PC.ShowTabMenu(cf:GetID(), self, orig and function() orig(self, "RightButton") end)
-		elseif orig then orig(self, button, ...) end
-	end)
 	tab.pintsOrigClick = orig
 	-- the game's tab itself is kept invisible and out of the way: Pint's Chat draws the main box's tabs itself (see the
 	-- tab bar below) - the game greyed out, faded and resized its own tabs, which made the names hard to read
@@ -397,20 +394,24 @@ local function ManualSelect(cf, list)
 	-- Main's own lines hide while another tab is open (only its text: the typing box belongs to Main too)
 	local fsc = ChatFrame1.FontStringContainer
 	if fsc then fsc:SetAlpha(cf == ChatFrame1 and 1 or 0) end
-	SELECTED_CHAT_FRAME = cf
+	-- (SELECTED_CHAT_FRAME isn't set from here any more: written by an add-on it tainted the game's chat - the R key's
+	-- reply failed on WoW Forever)
 end
 local function BarButton(i)
 	local b = barBtns[i]
 	if b then return b end
-	b = CreateFrame("Button", nil, bar)
+	-- (a secure button: a left-click clicks the game's own tab for it, so the game switches tabs itself and its chat stays
+	-- clean - switching from add-on code tainted it, and on WoW Forever R then couldn't reply to a whisper)
+	b = CreateFrame("Button", nil, bar, "SecureActionButtonTemplate")
 	b:SetSize(TAB_W, 20)
 	b:RegisterForClicks("LeftButtonUp", "RightButtonUp"); b:RegisterForDrag("LeftButton")
+	b:SetAttribute("useOnKeyDown", false)
 	b.bg = b:CreateTexture(nil, "BACKGROUND"); b.bg:SetAllPoints()
 	b.t = b:CreateFontString(nil, "OVERLAY")
 	b.t:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE"); b.t:SetShadowOffset(1, -1); b.t:SetShadowColor(0, 0, 0, 1)
 	b.t:SetPoint("LEFT", 3, 0); b.t:SetPoint("RIGHT", -3, 0); b.t:SetJustifyH("CENTER"); b.t:SetWordWrap(false)
 	local hl = b:CreateTexture(nil, "HIGHLIGHT"); hl:SetAllPoints(); hl:SetColorTexture(1, 1, 1, 0.12)
-	b:SetScript("OnClick", function(self, button)
+	b:SetScript("PostClick", function(self, button)
 		local cf = self.cf
 		if not cf then return end
 		if button == "RightButton" then
@@ -418,8 +419,8 @@ local function BarButton(i)
 			PC.ShowTabMenu(cf:GetID(), self, tab and tab.pintsOrigClick and function() tab.pintsOrigClick(tab, "RightButton") end)
 			return
 		end
-		if PC.manualTabs then ManualSelect(cf, Docked())
-		elseif FCF_SelectDockFrame then FCF_SelectDockFrame(cf) end
+		-- (normal tabs: the secure click above already switched; only the hand-kept layout switches here)
+		if PC.manualTabs or not self.secureTab then ManualSelect(cf, Docked()) end
 		-- open on the latest lines
 		if cf.ScrollToBottom then cf:ScrollToBottom() end
 		local tab = _G[cf:GetName() .. "Tab"]
@@ -494,11 +495,19 @@ function PC.UpdateBar()
 	local n = 0
 	for k = barFirst, math.min(#list, barFirst + fit - 1) do
 		local cf = list[k]
+		-- (a new tab button can't be set up in a fight: after it)
+		if InCombatLockdown() and not barBtns[n + 1] then PC.barAfterFight = true; break end
 		n = n + 1
 		local b = BarButton(n)
-		b.cf = cf
-		b:ClearAllPoints(); b:SetPoint("LEFT", x + (n - 1) * (TAB_W + TAB_GAP), 0)
 		local tab = _G[cf:GetName() .. "Tab"]
+		-- (where it sits and what it clicks can only change out of a fight; in one, the names and colours still update)
+		if not InCombatLockdown() then
+			b.cf = cf
+			b:ClearAllPoints(); b:SetPoint("LEFT", x + (n - 1) * (TAB_W + TAB_GAP), 0)
+			local useTab = tab and not PC.manualTabs
+			b:SetAttribute("type1", useTab and "click" or nil); b:SetAttribute("clickbutton1", useTab and tab or nil)
+			b.secureTab = useTab and true or nil
+		elseif b.cf ~= cf then PC.barAfterFight = true; cf = b.cf or cf end
 		local nm = GetChatWindowInfo(cf:GetID())
 		b.t:SetText((nm and nm ~= "") and nm or (tab and tab.GetText and tab:GetText()) or "?")
 		if cf == sel then b.bg:SetColorTexture(0.42, 0.22, 0.55, 0.92); b.t:SetTextColor(TAB_ON[1], TAB_ON[2], TAB_ON[3])
@@ -506,9 +515,16 @@ function PC.UpdateBar()
 			-- new messages since you last looked: a gold band and gold name
 			b.bg:SetColorTexture(0.4, 0.3, 0.02, 0.85); b.t:SetTextColor(TAB_ALERT[1], TAB_ALERT[2], TAB_ALERT[3])
 		else b.bg:SetColorTexture(0, 0, 0, 0.75); b.t:SetTextColor(TAB_OFF[1], TAB_OFF[2], TAB_OFF[3]) end
-		b:Show()
+		if not InCombatLockdown() then b:Show() end
 	end
-	for k = n + 1, #barBtns do barBtns[k]:Hide() end
+	if InCombatLockdown() then PC.barAfterFight = true
+	else for k = n + 1, #barBtns do barBtns[k]:Hide() end end
+end
+-- (anything the tab bar couldn't move in a fight: done once it's over)
+do
+	local f = CreateFrame("Frame")
+	f:RegisterEvent("PLAYER_REGEN_ENABLED")
+	f:SetScript("OnEvent", function() if PC.barAfterFight then PC.barAfterFight = nil; PC.UpdateBar() end end)
 end
 
 ---------------------------------------------------------------- the menu (replaces the buttons)

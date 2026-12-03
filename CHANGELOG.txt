@@ -1,5 +1,11 @@
 Pint's Chatbox - Changelog
 
+v1.0.6
+- WoW Forever: R (reply) answers your last whisper again. Switching tabs from the add-on tainted the game's chat, and
+  the game then refused to look up who whispered you ("attempt to compare a secret string value"). The tab bar now
+  clicks the game's own tab, so the game switches tabs itself. (In a fight the tab bar can't move its buttons around:
+  a new tab appears on it once the fight is over.)
+
 v1.0.5
 - WoW Forever: no more "secret number value ... tainted by PintsChat" errors. The boxes behind the chat windows and
   the typing box are drawn from plain textures now, not the game's backdrop code (it did sums on the chat window's size,
