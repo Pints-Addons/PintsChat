@@ -1,5 +1,9 @@
 Pint's Chatbox - Changelog
 
+v1.0.7
+- WoW Forever: no more "action blocked" error when Edit Mode re-lays out the chat during a fight - the chat box's edge
+  spacing is put back once the fight ends instead (also when the chat is set up mid-fight).
+
 v1.0.6
 - WoW Forever: R (reply) answers your last whisper again. Switching tabs from the add-on tainted the game's chat, and
   the game then refused to look up who whispered you ("attempt to compare a secret string value"). The tab bar now

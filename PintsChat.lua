@@ -187,11 +187,24 @@ local function StyleFrame(cf)
 	cf.pintsBackdrop = bd
 	-- the game puts back its own screen-edge gap (room for the old button column) whenever it re-lays the chat out:
 	-- put ours straight back, so the box can sit flush against the left edge
+	-- (not in a fight: the chat frame is protected then, and Edit Mode re-laying it out mid-fight got the call blocked -
+	-- it's put back once the fight ends)
 	local clamping
-	hooksecurefunc(cf, "SetClampRectInsets", function(self)
+	local function Clamp(self)
 		if clamping then return end
+		if InCombatLockdown() then
+			if not self.pintsClampWait then
+				self.pintsClampWait = CreateFrame("Frame")
+				self.pintsClampWait:SetScript("OnEvent", function(w)
+					w:UnregisterEvent("PLAYER_REGEN_ENABLED"); Clamp(self)
+				end)
+			end
+			self.pintsClampWait:RegisterEvent("PLAYER_REGEN_ENABLED")
+			return
+		end
 		clamping = true; self:SetClampRectInsets(-6, self.pintsRight or 6, 26, -6); clamping = false
-	end)
+	end
+	hooksecurefunc(cf, "SetClampRectInsets", Clamp)
 	-- while you're scrolled up: a solid bar across the bottom of the chat - click it to jump to the newest line
 	local jump = CreateFrame("Button", nil, cf, "BackdropTemplate")
 	jump:SetHeight(18)
@@ -1089,7 +1102,17 @@ StaticPopupDialogs.PINTSCHAT_REBUILD = {
 
 ---------------------------------------------------------------- set-up
 -- the game keeps a gap at the screen edge for the old button column; ours only needs room for the border and tabs
+local clampWait
 local function Clamp()
+	-- (not in a fight - the chat frames are protected then: done once it ends)
+	if InCombatLockdown() then
+		if not clampWait then
+			clampWait = CreateFrame("Frame")
+			clampWait:SetScript("OnEvent", function(w) w:UnregisterEvent("PLAYER_REGEN_ENABLED"); Clamp() end)
+		end
+		clampWait:RegisterEvent("PLAYER_REGEN_ENABLED")
+		return
+	end
 	for cf in pairs(styled) do cf:SetClampRectInsets(-6, cf.pintsRight or 6, 26, -6) end
 end
 
