@@ -1,5 +1,10 @@
 Pint's Chatbox - Changelog
 
+v1.0.8
+- Auto-reply: set a message (menu > "Auto-reply to whispers...", or /pchat away <message>) and whispers get it back,
+  once per person every 5 minutes - never to yourself, GMs, other auto-replies or AFK/DND notices. /pchat away on its
+  own turns it off; it reminds you at login if it's still on.
+
 v1.0.7
 - WoW Forever: no more "action blocked" error when Edit Mode re-lays out the chat during a fight - the chat box's edge
   spacing is put back once the fight ends instead (also when the chat is set up mid-fight).

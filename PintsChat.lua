@@ -952,6 +952,64 @@ local function NewTabMenu()
 	}
 end
 
+---------------------------------------------------------------- auto-reply
+-- Whispers get an answer you set ("In a dungeon, back soon") while it's on - once per person every 5 minutes, never to
+-- yourself, to other auto-replies or AFK/DND notices, or to a whisper the game hides the sender of. Turn it on from the
+-- menu (Auto-reply) or /pchat away <message>; /pchat away on its own turns it off.
+local AUTO_TAG = "<Auto-reply> "
+local replied = {}
+function PC.AutoReplyOn(text)
+	db.autoReply = db.autoReply or {}
+	if text and text ~= "" then db.autoReply.text = text end
+	db.autoReply.on = true
+	wipe(replied)
+	Print("auto-reply on: \"" .. (db.autoReply.text or "I'm away right now - I'll answer when I'm back.") .. "\"  (/pchat away to turn it off)")
+	if PC.UpdateBar then pcall(PC.UpdateBar) end
+end
+function PC.AutoReplyOff()
+	if db.autoReply then db.autoReply.on = false end
+	Print("auto-reply off.")
+	if PC.UpdateBar then pcall(PC.UpdateBar) end
+end
+StaticPopupDialogs.PINTSCHAT_AUTOREPLY = {
+	text = "Auto-reply to whispers with:", button1 = "Turn on", button2 = CANCEL or "Cancel", button3 = "Turn off",
+	hasEditBox = true, editBoxWidth = 320, whileDead = true, hideOnEscape = true, timeout = 0, preferredIndex = 3,
+	OnShow = function(self)
+		local eb = self.editBox or self.EditBox
+		if eb then eb:SetText((db.autoReply and db.autoReply.text) or "I'm away right now - I'll answer when I'm back."); eb:HighlightText() end
+	end,
+	OnAccept = function(self) local eb = self.editBox or self.EditBox; PC.AutoReplyOn(eb and eb:GetText()) end,
+	OnAlt = function() PC.AutoReplyOff() end,
+	EditBoxOnEnterPressed = function(self) PC.AutoReplyOn(self:GetText()); self:GetParent():Hide() end,
+	EditBoxOnEscapePressed = function(self) self:GetParent():Hide() end,
+}
+do
+	local SEND = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+	local function Hidden(v) return type(issecretvalue) == "function" and issecretvalue(v) end
+	local af = CreateFrame("Frame")
+	af:RegisterEvent("CHAT_MSG_WHISPER"); af:RegisterEvent("PLAYER_LOGIN")
+	af:SetScript("OnEvent", function(_, e, text, sender, _, _, _, flag)
+		-- (still on from last time: say so, so it isn't left on by mistake)
+		if e == "PLAYER_LOGIN" then
+			C_Timer.After(6, function() if db and db.autoReply and db.autoReply.on then Print("auto-reply is still on: \"" .. (db.autoReply.text or "") .. "\"  (/pchat away to turn it off)") end end)
+			return
+		end
+		local ar = db and db.autoReply
+		if not (ar and ar.on) then return end
+		if Hidden(text) or Hidden(sender) or type(sender) ~= "string" or sender == "" then return end
+		if type(text) == "string" and text:find("^<") then return end          -- (another add-on's auto-reply, or ours)
+		if flag == "GM" or flag == "DEV" then return end
+		local me = UnitName("player")
+		local short = sender:match("^([^%-]+)") or sender
+		if short == me then return end
+		local now = GetTime()
+		if replied[sender] and now - replied[sender] < 300 then return end
+		replied[sender] = now
+		local msg = AUTO_TAG .. (ar.text or "I'm away right now - I'll answer when I'm back.")
+		C_Timer.After(0.5, function() pcall(SEND, msg, "WHISPER", nil, sender) end)
+	end)
+end
+
 local function MenuItems()
 	local items = {
 		{ text = "Pint's Chat", head = true },
@@ -960,6 +1018,7 @@ local function MenuItems()
 		{ text = "Chat channels", fn = function() if ToggleChannelFrame then ToggleChannelFrame() end end },
 		{ text = "Emotes", sub = Emotes },
 		{ text = "Copy chat", fn = CopyChat },
+		{ text = (db.autoReply and db.autoReply.on) and "Auto-reply: |cff40ff40on|r (change or turn off)" or "Auto-reply to whispers...", fn = function() StaticPopup_Show("PINTSCHAT_AUTOREPLY") end },
 		{ text = "Jump to newest", fn = function() Current():ScrollToBottom() end },
 		{ text = "Font size", sub = FontSizes },
 		{ text = "New chat tab", sub = NewTabMenu },
@@ -1272,6 +1331,9 @@ end)
 
 SLASH_PINTSCHAT1 = "/pchat"
 SlashCmdList.PINTSCHAT = function(msg)
+	local raw = msg or ""
+	local away = raw:match("^%s*[Aa][Ww][Aa][Yy]%s*(.*)$")
+	if away then if away ~= "" then PC.AutoReplyOn(away) elseif db.autoReply and db.autoReply.on then PC.AutoReplyOff() else PC.AutoReplyOn() end; return end
 	msg = (msg or ""):lower()
 	if msg == "tabs" then PC.MakeTabs(); Print("checked the tabs - any missing ones are back, with their settings.")
 	elseif msg == "list" then   -- what the game says about each chat window (for bug reports)
@@ -1303,6 +1365,6 @@ SlashCmdList.PINTSCHAT = function(msg)
 		Print(db.clickWhispers and "left-clicking a name starts a whisper (the game's way)." or "left-clicking a name opens the player menu.")
 	elseif msg == "lock" then db.locked = not db.locked; ApplyLock(); Print(db.locked and "boxes locked." or "boxes unlocked.")
 	else
-		Print("the menu is the small button at the right of the chat tabs.  Drag a tab to move its box, drag the corner to resize.  /pchat lock - lock or unlock the boxes.  /pchat tabs - make any missing tabs again.  /pchat copy - copy chat.")
+		Print("the menu is the small button at the right of the chat tabs.  Drag a tab to move its box, drag the corner to resize.  /pchat lock - lock or unlock the boxes.  /pchat tabs - make any missing tabs again.  /pchat copy - copy chat.  /pchat away <message> - auto-reply to whispers (/pchat away again turns it off).")
 	end
 end
