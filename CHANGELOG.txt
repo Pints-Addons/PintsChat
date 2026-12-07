@@ -1,5 +1,12 @@
 Pint's Chatbox - Changelog
 
+v1.0.9
+- Chat history survives a /reload: the last 150 lines of each tab come back, a little dimmed, under a "-- reloaded"
+  line (same character, back within 10 minutes). Not the Log tab, and not WoW Forever's secret instance messages.
+- WoW Forever: no more "ChatFrameEditBox.lua:713 ... secret number value (tainted by PintsChat)" errors when opening chat,
+  pressing Enter or clicking a chat tab (in battlegrounds especially). Pint's Chat no longer replaces the chat link
+  handler or writes the game's tab-fade settings there - so on Forever left-clicking a name whispers, as the game does.
+
 v1.0.8
 - Auto-reply: set a message (menu > "Auto-reply to whispers...", or /pchat away <message>) and whispers get it back,
   once per person every 5 minutes - never to yourself, GMs, other auto-replies or AFK/DND notices. /pchat away on its

@@ -241,7 +241,9 @@ local function StyleFrame(cf)
 		if IsShiftKeyDown() then if d > 0 then self:ScrollToTop() else self:ScrollToBottom() end end
 	end)
 	-- left-clicking a player's name opens their menu (Whisper, Invite, Who...) instead of starting a whisper
-	local onLink = cf:GetScript("OnHyperlinkClick")
+	-- (not on WoW Forever: replacing the chat frame's link handler taints the chat input line, and the game then errors
+	-- in ChatFrameEditBox.lua opening or closing chat - left-click on a name whispers there, as the game does)
+	local onLink = type(issecretvalue) ~= "function" and cf:GetScript("OnHyperlinkClick")
 	if onLink then
 		cf:SetScript("OnHyperlinkClick", function(self, link, text, button, ...)
 			if button == "LeftButton" and db and not db.clickWhispers and not IsModifierKeyDown() and type(link) == "string"
@@ -1184,10 +1186,13 @@ local function StyleAll()
 		"ChatFrameToggleVoiceMuteButton", "QuickJoinToastButton", "TextToSpeechButton", "ChatAlertFrame" }) do
 		if n ~= "ChatAlertFrame" then Bury(_G[n]) end
 	end
-	-- tabs stay fully visible instead of fading out
-	CHAT_FRAME_TAB_NORMAL_NOMOUSE_ALPHA = 1
-	CHAT_FRAME_TAB_SELECTED_NOMOUSE_ALPHA = 1
-	CHAT_FRAME_TAB_ALERTING_NOMOUSE_ALPHA = 1
+	-- tabs stay fully visible instead of fading out (on WoW Forever the SetAlpha hook in StyleTab does it: writing the
+	-- game's own globals taints the chat code that reads them)
+	if type(issecretvalue) ~= "function" then
+		CHAT_FRAME_TAB_NORMAL_NOMOUSE_ALPHA = 1
+		CHAT_FRAME_TAB_SELECTED_NOMOUSE_ALPHA = 1
+		CHAT_FRAME_TAB_ALERTING_NOMOUSE_ALPHA = 1
+	end
 	MakeMenuButton()
 	ColorTabs()
 end
@@ -1261,6 +1266,63 @@ closer:SetScript("OnEvent", function()
 	if over then return end
 	if menu then menu:Hide() end; if sub then sub:Hide() end; if tabMenu then tabMenu:Hide() end
 end)
+
+---------------------------------------------------------------- chat history kept through a /reload
+-- the last lines of each tab are saved as the game logs out (a /reload does that too) and put back, a little dimmed
+-- under a "reloaded" line, if this character is back within 10 minutes. Not the Log tab, and not lines the game won't
+-- let an add-on keep (WoW Forever's secret messages in instances, Battle.net names).
+local HIST_LINES, HIST_MINUTES = 150, 10
+local HIST_MARK = "|cff808080-- reloaded "
+local restored = {}   -- lines put back after the last reload: their own colours (so they don't get dimmer every reload)
+local function SaveHistory()
+	if not db then return end
+	local secret = type(issecretvalue) == "function" and issecretvalue or function() return false end
+	local frames = {}
+	for i = 1, (NUM_CHAT_WINDOWS or 10) do
+		local cf = _G["ChatFrame" .. i]
+		if cf and cf ~= ChatFrame2 and cf.GetNumMessages and cf.GetMessageInfo then
+			local okN, n = pcall(cf.GetNumMessages, cf)
+			if okN and type(n) == "number" and not secret(n) and n > 0 then
+				local lines = {}
+				for k = math.max(1, n - HIST_LINES + 1), n do
+					local ok, text, r, g, b = pcall(cf.GetMessageInfo, cf, k)
+					if ok and type(text) == "string" and not secret(text) and not text:find("|K", 1, true)
+						and text:sub(1, #HIST_MARK) ~= HIST_MARK then
+						if secret(r) or secret(g) or secret(b) then r, g, b = nil, nil, nil end
+						local o = restored[text]; if o then r, g, b = o[1], o[2], o[3] end
+						lines[#lines + 1] = { text, r, g, b }
+					end
+				end
+				if #lines > 0 then frames[i] = lines end
+			end
+		end
+	end
+	db.history = { who = UnitGUID("player"), at = time(), frames = frames }
+end
+local function RestoreHistory()
+	local h = db and db.history
+	if db then db.history = nil end
+	if type(h) ~= "table" or h.who ~= UnitGUID("player") or time() - (h.at or 0) > HIST_MINUTES * 60 then return end
+	for i, lines in pairs(h.frames or {}) do
+		local cf = _G["ChatFrame" .. i]
+		if cf and cf ~= ChatFrame2 and type(lines) == "table" then
+			for _, l in ipairs(lines) do
+				local r, g, b = l[2] or 1, l[3] or 1, l[4] or 1
+				restored[l[1]] = { r, g, b }
+				pcall(cf.AddMessage, cf, l[1], r * 0.7, g * 0.7, b * 0.7)
+			end
+			pcall(cf.AddMessage, cf, HIST_MARK .. date("%H:%M") .. " --|r")
+			cf.pintsNew, cf.pintsUnread = nil, nil
+		end
+	end
+end
+do
+	local hf = CreateFrame("Frame")
+	hf:RegisterEvent("PLAYER_LOGIN"); hf:RegisterEvent("PLAYER_LOGOUT")
+	hf:SetScript("OnEvent", function(_, e)
+		if e == "PLAYER_LOGOUT" then pcall(SaveHistory) else pcall(RestoreHistory) end
+	end)
+end
 
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("ADDON_LOADED"); ev:RegisterEvent("PLAYER_ENTERING_WORLD"); ev:RegisterEvent("UPDATE_CHAT_WINDOWS")
